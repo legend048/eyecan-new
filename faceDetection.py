@@ -17,40 +17,53 @@ class faceMaskDetection:
                                           output_facial_transformation_matrixes=True,
                                           num_faces=1)
     self.detector = vision.FaceLandmarker.create_from_options(options)
-    self.blinkThresh = 0.018
+    self.earThresh = 0.20
+    self.blendshapeBlinkThresh = 0.45
     print("ALL set")
   
   def draw_iris(self, rgb_image, detection_result):
     face_landmarks_list = detection_result.face_landmarks
-    annotated_image = np.copy(rgb_image)
-
-    s = annotated_image.shape
+    face_blendshapes_list = getattr(detection_result, "face_blendshapes", None) or []
 
     x = []
     y = []
     per = 'nope'
 
     if len(face_landmarks_list) > 0:
-        head = face_landmarks_list[0][168:169]
-        right_eye_c = face_landmarks_list[0][133:134]
-        right_eye_uplid = face_landmarks_list[0][145]
-        right_eye_downlid = face_landmarks_list[0][159]
-        right_eye_ball = face_landmarks_list[0][468:469]
+        landmarks = face_landmarks_list[0]
+        head = landmarks[168:169]
+        right_eye_c = landmarks[133:134]
+        right_eye_outer = landmarks[33]
+        right_eye_inner = landmarks[133]
+        right_eye_uplid = landmarks[145]
+        right_eye_downlid = landmarks[159]
 
-        left_eye_c = face_landmarks_list[0][362:363]
-        left_eye_uplid = face_landmarks_list[0][386]
-        left_eye_downlid = face_landmarks_list[0][374]
-        left_eye_ball = face_landmarks_list[0][151:152]
+        left_eye_c = landmarks[362:363]
+        left_eye_outer = landmarks[263]
+        left_eye_inner = landmarks[362]
+        left_eye_uplid = landmarks[386]
+        left_eye_downlid = landmarks[374]
 
-        nose_center = face_landmarks_list[0][1:2]
-        nose_top = face_landmarks_list[0][168:169]
+        nose_center = landmarks[1:2]
 
-        reye = math.dist((right_eye_uplid.x, right_eye_uplid.y), (right_eye_downlid.x, right_eye_downlid.y))
-        leye = math.dist((left_eye_uplid.x, left_eye_uplid.y), (left_eye_downlid.x, left_eye_downlid.y))
+        # Scale-invariant Eye Aspect Ratio (EAR) for each eye
+        reye_v = math.dist((right_eye_uplid.x, right_eye_uplid.y), (right_eye_downlid.x, right_eye_downlid.y))
+        reye_h = math.dist((right_eye_outer.x, right_eye_outer.y), (right_eye_inner.x, right_eye_inner.y))
+        reye_ear = reye_v / max(reye_h, 1e-6)
 
-        # print(reye, leye)
-        reye = reye<self.blinkThresh
-        leye = leye<self.blinkThresh
+        leye_v = math.dist((left_eye_uplid.x, left_eye_uplid.y), (left_eye_downlid.x, left_eye_downlid.y))
+        leye_h = math.dist((left_eye_outer.x, left_eye_outer.y), (left_eye_inner.x, left_eye_inner.y))
+        leye_ear = leye_v / max(leye_h, 1e-6)
+
+        reye = reye_ear < self.earThresh
+        leye = leye_ear < self.earThresh
+
+        # Fuse with MediaPipe Face Blendshapes when available for higher accuracy
+        if len(face_blendshapes_list) > 0:
+          bs_map = {b.category_name: b.score for b in face_blendshapes_list[0]}
+          if "eyeBlinkRight" in bs_map and "eyeBlinkLeft" in bs_map:
+            reye = reye or (bs_map["eyeBlinkRight"] > self.blendshapeBlinkThresh)
+            leye = leye or (bs_map["eyeBlinkLeft"] > self.blendshapeBlinkThresh)
  
         per = 'nope'
         
@@ -62,14 +75,13 @@ class faceMaskDetection:
           elif leye:
             per = "left"
 
-        ir = nose_center
+        ir = list(nose_center)
         ir.extend(head)
         ir.extend(right_eye_c)
         ir.extend(left_eye_c)
         for ri in ir:
             x.append(ri.x)
             y.append(ri.y)
-            # annotated_image = cv2.circle(annotated_image, (int(ri.x * s[1]), int(ri.y * s[0])), 5, (0, 0, 255), cv2.FILLED)
 
 
     return x, y, per
@@ -147,11 +159,10 @@ class faceMaskDetection:
     plt.show()
   
   def detect(self, frame):
-    f = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame)
+    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    f = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
     detection_result = self.detector.detect(f)
-    x, y, per = self.draw_iris(frame, detection_result)
-    # annotated_image = self.draw_iris(frame, detection_result)
-    # annotated_image = self.draw_landmarks_on_image(f.numpy_view(), detection_result)
+    x, y, per = self.draw_iris(rgb_frame, detection_result)
     return x, y, per
     # return annotated_image
 

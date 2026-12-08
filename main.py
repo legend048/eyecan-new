@@ -42,7 +42,7 @@ class Cursor:
         print("control Done!")
         self.avgX = []
         self.avgY = []
-        self.thresh = 35
+        self.thresh = 10
     
     def setCenter(self, x, y):
         self.centerX = x
@@ -82,27 +82,40 @@ class Cursor:
         y = sum(self.avgY)/self.thresh
 
         if x>self.centerX:
-            px = 0.5-(((x-self.centerX)/(self.leftX-self.centerX))/2)
+            denom_x = self.leftX - self.centerX
+            px = 0.5 - (((x - self.centerX) / denom_x) / 2) if abs(denom_x) > 1e-6 else 0.5
         else:
-            px = (0.5-(((x-self.rightX)/(self.centerX-self.rightX))/2))+0.5
+            denom_x = self.centerX - self.rightX
+            px = (0.5 - (((x - self.rightX) / denom_x) / 2)) + 0.5 if abs(denom_x) > 1e-6 else 0.5
         
         if y<self.centerY:
-            py = ((y-self.topY)/(self.centerY-self.topY))/2
+            denom_y = self.centerY - self.topY
+            py = ((y - self.topY) / denom_y) / 2 if abs(denom_y) > 1e-6 else 0.5
         else:
-            py = (((y-self.centerY)/(self.bottomY-self.centerY))/2)+0.5
+            denom_y = self.bottomY - self.centerY
+            py = (((y - self.centerY) / denom_y) / 2) + 0.5 if abs(denom_y) > 1e-6 else 0.5
+        px = max(0.0, min(1.0, px))
+        py = max(0.0, min(1.0, py))
         return px, py
 
 control = Cursor()
 
-def caliEach(w, h):
+def caliEach(w, h, samples=5):
     label.draw_circle(w, h, 20)
     time.sleep(5)
-    ret, frame = vid.read()
-    x,y,per = face.detect(frame)
-    while len(x)==0:
+    xs, ys = [], []
+    while len(xs) < samples:
         ret, frame = vid.read()
-        x,y,per = face.detect(frame)
-    return x,y
+        if not ret:
+            continue
+        x, y, per = face.detect(frame)
+        if len(x) >= 3:
+            xs.append(x)
+            ys.append(y)
+    # Use median across sampled frames for stable calibration
+    med_x = [sorted(s[i] for s in xs)[samples // 2] for i in range(len(xs[0]))]
+    med_y = [sorted(s[i] for s in ys)[samples // 2] for i in range(len(ys[0]))]
+    return med_x, med_y
 
 def calibrate():
     w = label.root.winfo_screenwidth()  # WIDTH X
@@ -164,15 +177,21 @@ def track():
     h = label.root.winfo_screenheight()  # HEIGHT Y
     size = pyautogui.size()
     pyautogui.FAILSAFE = False
+    last_click_time = 0.0
+    click_cooldown = 0.4
     while True:
         ret, frame = vid.read()
+        if not ret:
+            continue
         x,y,per = face.detect(frame)
         if len(x)>0:
             ws, hs =control.calculate(math.dist((x[2], y[2]), (x[1], y[1])), math.dist((x[0], y[0]), (x[1], y[1])))
             label.updateCursor(ws, hs)
-            if per=='right':
+            now = time.time()
+            if per=='right' and (now - last_click_time) >= click_cooldown:
                 pyautogui.moveTo((ws*w)-1, (hs*h)-1)
                 pyautogui.click()
+                last_click_time = now
 
 def litsen():
     while True:
@@ -186,10 +205,11 @@ def litsen():
                 updateLabel()
             elif 'clear' in command.lower():
                 label.removeLabel()
-            if getContext != False:
-                ps = bpoint[int(getContext)]
-                print(label.items[int(getContext)-1])
-                label.items[int(getContext)-1].destroy()
+            if getContext is not False and int(getContext) in bpoint:
+                idx = int(getContext)
+                ps = bpoint[idx]
+                print(label.items[idx-1])
+                label.items[idx-1].destroy()
                 pyautogui.moveTo(ps[0], ps[1])
                 pyautogui.click()
             

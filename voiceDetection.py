@@ -20,7 +20,7 @@ class SpeechtoText:
         sd.wait()
         waveform = torch.tensor(audio_data).float()
         waveform = waveform.T
-        waveform = waveform / 32767.0
+        waveform = torch.clamp(waveform / 32768.0, -1.0, 1.0)
         threshold = 0.05
         if torch.any(torch.abs(waveform) > threshold) and trig:
             return True

@@ -25,7 +25,10 @@ class Buttons:
         closed_contours = []
         for contour in contours:
             hull = cv2.convexHull(contour)
-            is_closed = cv2.arcLength(contour, True) / cv2.arcLength(hull, True) > 0.95
+            hull_len = cv2.arcLength(hull, True)
+            if hull_len <= 0:
+                continue
+            is_closed = cv2.arcLength(contour, True) / hull_len > 0.95
             vertex_count = len(contour)
             if is_closed and vertex_count >= min_vertex_count and vertex_count<max_vertex:
                 closed_contours.append(contour)
@@ -34,8 +37,8 @@ class Buttons:
     def predict(self, xStart=0, yStart=0, width=400, height=500):
         original = pyautogui.screenshot(region=(xStart, yStart, width, height))
         original = np.array(original)
-        bgr_image = cv2.cvtColor(original, cv2.COLOR_BGR2RGB)
-        canny_edges = cv2.Canny(bgr_image, 70, 120)
+        gray_image = cv2.cvtColor(original, cv2.COLOR_RGB2GRAY)
+        canny_edges = cv2.Canny(gray_image, 70, 120)
 
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
         thick_edges = cv2.dilate(canny_edges, kernel, iterations=4)
